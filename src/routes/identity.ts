@@ -887,9 +887,14 @@ function getNewDeviceOtp(body: object): string | undefined {
 }
 
 function newDeviceVerificationRequired(c: any, devResponse: Record<string, unknown>) {
+    // 对齐上游 DeviceValidator.BuildDeviceErrorResult：Error="device_error"、
+    // ErrorDescription="New device verification required"（无句号）、
+    // ErrorModel.Message="new device verification required"。
+    // iOS 按 error=="device_error" 判定并弹出验证码窗口，
+    // Web/Android 按 ErrorModel.Message 判定，两个字段都必须正确。
     return c.json({
-        error: 'invalid_grant',
-        error_description: 'New device verification required.',
+        error: 'device_error',
+        error_description: 'New device verification required',
         ErrorModel: {
             Message: 'new device verification required',
             Object: 'error',
