@@ -815,6 +815,15 @@ function readStringField(source: object, ...keys: string[]): string | undefined 
         const value = (source as { [key: string]: unknown })[key];
         if (typeof value === 'string' && value.trim()) return value.trim();
     }
+    // 上游 ASP.NET 表单字典大小写不敏感（如 iOS 发送全小写的 newdeviceotp），
+    // 精确匹配未命中时按小写键名兜底，保持与官方一致的客户端兼容行为。
+    const lowered = new Map(
+        Object.entries(source as { [key: string]: unknown }).map(([k, v]) => [k.toLowerCase(), v]),
+    );
+    for (const key of keys) {
+        const value = lowered.get(key.toLowerCase());
+        if (typeof value === 'string' && value.trim()) return value.trim();
+    }
     return undefined;
 }
 
@@ -883,7 +892,9 @@ async function isKnownActiveLoginDevice(db: any, userId: string, body: object): 
 }
 
 function getNewDeviceOtp(body: object): string | undefined {
-    return readStringField(body, 'newDeviceOtp', 'NewDeviceOtp', 'new_device_otp');
+    // iOS 原生端发送的字段名为全小写 newdeviceotp，
+    // Web/Android 的 @bitwarden/common 发送 newDeviceOtp，两者都要认。
+    return readStringField(body, 'newDeviceOtp', 'NewDeviceOtp', 'new_device_otp', 'newdeviceotp');
 }
 
 function newDeviceVerificationRequired(c: any, devResponse: Record<string, unknown>) {
@@ -980,7 +991,7 @@ identity.post('/connect/token', async (c) => {
             password_hash_b64: formData['password_hash_b64'] as string,
             email: formData['email'] as string,
             otp: formData['otp'] as string,
-            newDeviceOtp: (formData['newDeviceOtp'] || formData['NewDeviceOtp'] || formData['new_device_otp']) as string,
+            newDeviceOtp: (formData['newDeviceOtp'] || formData['NewDeviceOtp'] || formData['new_device_otp'] || formData['newdeviceotp']) as string,
             deeplinkScheme: (formData['deeplinkScheme'] || formData['DeeplinkScheme']) as string,
             TwoFactorProvider: formData['TwoFactorProvider'] ? Number(formData['TwoFactorProvider']) : (formData['twoFactorProvider'] ? Number(formData['twoFactorProvider']) : undefined),
             TwoFactorToken: (formData['TwoFactorToken'] || formData['twoFactorToken']) as string,

@@ -50,4 +50,39 @@ describe('new device verification response contract', () => {
         // Web/Android (ApiService / GetTokenResponseJson) 按 ErrorModel.Message 精确匹配
         expect(body.ErrorModel.Message).toBe('new device verification required');
     });
+
+    it('accepts the code submitted with the iOS lowercase field name newdeviceotp and completes login', async () => {
+        // 预置一个已知 6 位验证码（库中只存哈希），模拟刚通过邮件收到的码
+        const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('123456'));
+        const tokenHash = btoa(String.fromCharCode(...new Uint8Array(digest))); // 与服务端 sha256() 一致的 base64
+        await env.DB.prepare(`
+            INSERT INTO verification_tokens
+                (id, user_id, email, type, token_hash, expires_at, used_at, creation_date)
+            VALUES (?, ?, ?, 'new_device', ?, '2099-01-01T00:00:00.000Z', NULL, ?)
+        `).bind('ndv-otp-token-row', 'ndv-test-user', email, tokenHash, now).run();
+
+        const form = new URLSearchParams({
+            grant_type: 'password',
+            client_id: 'mobile',
+            scope: 'api offline_access',
+            username: email,
+            password: 'ndv-password-hash',
+            deviceType: '10',
+            deviceIdentifier: 'ndv-new-ios-device-id',
+            deviceName: 'iPhone NDV test',
+            // iOS IdentityTokenRequestModel 实际发送的字段名就是全小写 newdeviceotp
+            newdeviceotp: '123456',
+        });
+
+        const response = await SELF.fetch('https://example.com/identity/connect/token', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            body: form,
+        });
+
+        expect(response.status).toBe(200);
+        const body = await response.json() as { access_token?: string; error?: string };
+        expect(body.error).toBeUndefined();
+        expect(body.access_token).toBeTruthy();
+    });
 });
