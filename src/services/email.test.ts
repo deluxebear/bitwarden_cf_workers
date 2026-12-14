@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { buildRegistrationVerificationResponse, sendOrganizationInvite } from './email';
+import { buildRegistrationVerificationResponse, generateNumericVerificationCode, sendOrganizationInvite } from './email';
 
 describe('organization invite email', () => {
     it('sends an invitation through the configured Cloudflare Email binding', async () => {
@@ -34,5 +34,18 @@ describe('registration verification response', () => {
     it('returns an empty object when dev token echo is disabled', () => {
         expect(buildRegistrationVerificationResponse({}, result)).toEqual({});
         expect(buildRegistrationVerificationResponse({ EMAIL_RETURN_TOKENS: 'false' }, result)).toEqual({});
+    });
+});
+
+describe('generateNumericVerificationCode', () => {
+    it('always returns a 6-digit numeric string that fits iOS number-pad input', () => {
+        for (let i = 0; i < 200; i++) {
+            const code = generateNumericVerificationCode();
+            expect(code).toMatch(/^\d{6}$/);
+        }
+    });
+
+    it('respects custom length', () => {
+        expect(generateNumericVerificationCode(4)).toMatch(/^\d{4}$/);
     });
 });
