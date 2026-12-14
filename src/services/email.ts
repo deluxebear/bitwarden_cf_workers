@@ -37,7 +37,7 @@ function normalizeEmail(email: string): string {
     return email.toLowerCase().trim();
 }
 
-function isTokenEchoEnabled(env: EmailEnv): boolean {
+export function isTokenEchoEnabled(env: EmailEnv): boolean {
     return String(env.EMAIL_RETURN_TOKENS ?? '').toLowerCase() === 'true';
 }
 
@@ -96,8 +96,8 @@ function getEmailMessage(type: VerificationTokenType, data: Record<string, unkno
         case 'new_device':
             return {
                 subject: 'Verify your new Bitwarden device',
-                text: `Use this verification token to finish signing in from a new device:\n\n${token}\n\nThis token expires at ${expiresAt}.`,
-                html: `<p>Use this verification token to finish signing in from a new device:</p><p><code>${escapeHtml(token)}</code></p><p>This token expires at ${escapeHtml(expiresAt)}.</p>`,
+                text: `Use this verification code to finish signing in from a new device:\n\n${token}\n\nThis token expires at ${expiresAt}.`,
+                html: `<p>Use this verification code to finish signing in from a new device:</p><p><code>${escapeHtml(token)}</code></p><p>This token expires at ${escapeHtml(expiresAt)}.</p>`,
             };
         case 'password_hint':
             return {
@@ -175,14 +175,35 @@ async function deliverCloudflareEmail(
     }
 }
 
+/**
+ * 生成纯数字验证码（官方为 6 位）。
+ * iOS 的一次性验证码输入框使用数字键盘，字母数字 token 在手机上无法输入；
+ * Web/Android 等文本输入框同样可以接受纯数字。
+ * 逐字节拒绝采样（仅接受 < 250 的字节，250 = 10 * 25），避免取模偏差。
+ */
+export function generateNumericVerificationCode(length: number = 6): string {
+    let code = '';
+    while (code.length < length) {
+        const bytes = new Uint8Array(length * 2);
+        crypto.getRandomValues(bytes);
+        for (const byte of bytes) {
+            if (byte < 250 && code.length < length) {
+                code += String(byte % 10);
+            }
+        }
+    }
+    return code;
+}
+
 async function createVerificationToken(
     db: D1Db,
     email: string,
     type: VerificationTokenType,
     userId: string | null,
     ttlSeconds: number,
+    numericCode: boolean = false,
 ): Promise<VerificationTokenResult> {
-    const token = generateSecureRandomString(64);
+    const token = numericCode ? generateNumericVerificationCode() : generateSecureRandomString(64);
     const now = new Date();
     const expiresAt = new Date(now.getTime() + ttlSeconds * 1000).toISOString();
 
@@ -360,7 +381,9 @@ export async function sendNewDeviceVerification(
     userId: string,
     email: string,
 ): Promise<VerificationTokenResult> {
-    const result = await createVerificationToken(db, email, 'new_device', userId, 15 * 60);
+    // 与官方一致：新设备验证是用户手输的 6 位数字验证码（iOS 为数字键盘），
+    // 不能使用通用字母数字 token，否则移动端无法输入。
+    const result = await createVerificationToken(db, email, 'new_device', userId, 15 * 60, true);
     await deliverEmail(env, 'new_device', email, {
         token: result.token,
         expiresAt: result.expiresAt,
@@ -394,4 +417,20 @@ export function buildDevTokenResponse(env: EmailEnv, result: VerificationTokenRe
         return {};
     }
     return { token: result.token, emailVerificationToken: result.token, expiresAt: result.expiresAt };
+}
+
+/**
+ * 注册验证邮件的响应。官方 Web Vault 对该端点的处理是：响应为字符串时直接跳转
+ * /finish-signup?token=... 完成注册，响应为对象时进入“查收邮件”等待页。
+ * 因此开发回显模式（EMAIL_RETURN_TOKENS=true）必须返回纯字符串 token；
+ * 正常邮件模式下返回空对象，与上游“204 无内容”的客户端分支等价。
+ */
+export function buildRegistrationVerificationResponse(
+    env: EmailEnv,
+    result: VerificationTokenResult,
+): string | Record<string, unknown> {
+    if (isTokenEchoEnabled(env)) {
+        return result.token;
+    }
+    return buildDevTokenResponse(env, result);
 }
