@@ -37,7 +37,7 @@ function normalizeEmail(email: string): string {
     return email.toLowerCase().trim();
 }
 
-function isTokenEchoEnabled(env: EmailEnv): boolean {
+export function isTokenEchoEnabled(env: EmailEnv): boolean {
     return String(env.EMAIL_RETURN_TOKENS ?? '').toLowerCase() === 'true';
 }
 
@@ -394,4 +394,20 @@ export function buildDevTokenResponse(env: EmailEnv, result: VerificationTokenRe
         return {};
     }
     return { token: result.token, emailVerificationToken: result.token, expiresAt: result.expiresAt };
+}
+
+/**
+ * 注册验证邮件的响应。官方 Web Vault 对该端点的处理是：响应为字符串时直接跳转
+ * /finish-signup?token=... 完成注册，响应为对象时进入“查收邮件”等待页。
+ * 因此开发回显模式（EMAIL_RETURN_TOKENS=true）必须返回纯字符串 token；
+ * 正常邮件模式下返回空对象，与上游“204 无内容”的客户端分支等价。
+ */
+export function buildRegistrationVerificationResponse(
+    env: EmailEnv,
+    result: VerificationTokenResult,
+): string | Record<string, unknown> {
+    if (isTokenEchoEnabled(env)) {
+        return result.token;
+    }
+    return buildDevTokenResponse(env, result);
 }

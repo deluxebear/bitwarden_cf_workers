@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { sendOrganizationInvite } from './email';
+import { buildRegistrationVerificationResponse, sendOrganizationInvite } from './email';
 
 describe('organization invite email', () => {
     it('sends an invitation through the configured Cloudflare Email binding', async () => {
@@ -19,5 +19,20 @@ describe('organization invite email', () => {
             text: expect.stringContaining(inviteUrl),
             html: expect.stringContaining(inviteUrl),
         }));
+    });
+});
+
+describe('registration verification response', () => {
+    const result = { token: 'test-token', expiresAt: '2026-01-01T00:00:00.000Z' };
+
+    it('returns a plain string token when dev token echo is enabled, matching the Web Vault contract', () => {
+        // 官方 Web Vault 仅在响应为字符串时直接跳转 /finish-signup；
+        // 对象响应会进入“查收邮件”页面，而开发模式没有真实邮件投递。
+        expect(buildRegistrationVerificationResponse({ EMAIL_RETURN_TOKENS: 'true' }, result)).toBe('test-token');
+    });
+
+    it('returns an empty object when dev token echo is disabled', () => {
+        expect(buildRegistrationVerificationResponse({}, result)).toEqual({});
+        expect(buildRegistrationVerificationResponse({ EMAIL_RETURN_TOKENS: 'false' }, result)).toEqual({});
     });
 });

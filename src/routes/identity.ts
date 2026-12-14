@@ -19,6 +19,7 @@ import { isSignupAllowed } from '../services/signup-guard';
 import { normalizeRegistrationRequest } from '../services/registration';
 import {
     buildDevTokenResponse,
+    buildRegistrationVerificationResponse,
     consumeVerificationToken,
     sendNewDeviceVerification,
     sendRegistrationVerification,
@@ -650,7 +651,7 @@ identity.post('/accounts/register/send-verification-email', async (c) => {
     if (existing) throw new BadRequestError('Email is already registered.');
 
     const token = await sendRegistrationVerification(db, c.env, email);
-    return c.json(buildDevTokenResponse(c.env, token), 200);
+    return c.json(buildRegistrationVerificationResponse(c.env, token), 200);
 });
 
 /**
